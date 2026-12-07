@@ -3,7 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#e4e7e2">
+<meta name="theme-color" content="#e4e7e2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12181b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>FPLock 遙控</title>
 <style>
 :root{
@@ -84,6 +90,20 @@ pre{margin:8px 0 0;max-height:240px;overflow:auto;font:13px/1.45 ui-monospace,Me
 .cnt.over{color:var(--stop)}
 .fpr.saving{opacity:.6}
 .hint{font-size:14px;color:var(--mute);margin:4px 0}
+.hint.bad{color:var(--stop);font-weight:700}
+.guide{display:flex;gap:14px;align-items:center;margin:6px 0}
+.guide svg{flex:0 0 120px;width:120px;height:120px}
+.g-sensor{fill:none;stroke:var(--line);stroke-width:3}
+.g-cross{stroke:var(--line);stroke-width:1;stroke-dasharray:3 3}
+.g-finger{fill:var(--go);fill-opacity:.28;stroke:var(--go);stroke-width:2.5;transition:cx .25s,cy .25s,fill-opacity .25s}
+.g-finger.light{fill-opacity:.08;stroke-dasharray:5 4}
+.g-dot{fill:var(--go);transition:cx .25s,cy .25s}
+.gtxt b{display:block;font-size:20px}
+.gtxt span{font-size:15px;color:var(--mute)}
+.gsteps{display:flex;gap:6px;margin:4px 0 8px}
+.gsteps i{flex:1;height:8px;border-radius:4px;background:var(--line)}
+.gsteps i.done{background:var(--go)}
+.gsteps i.now{background:var(--ink)}
 .sec{font-weight:600;margin:12px 0 4px}
 .t-ok{color:var(--go)}
 .t-FAIL{color:var(--stop);font-weight:700}
@@ -133,9 +153,19 @@ pre{margin:8px 0 0;max-height:240px;overflow:auto;font:13px/1.45 ui-monospace,Me
   <summary>清單</summary>
   <div class="row"><button class="mini" id="fpAdd">＋新增指紋</button><button class="mini" id="cardAdd">＋新增卡片</button><button class="mini" id="fpRefresh">重新整理</button></div>
   <div class="addbox" id="addbox" hidden>
-    <p id="addTxt">請依燈號按手指,共 6 次</p>
-    <progress id="addProg" max="6" value="0"></progress>
-    <div class="hint" id="addHint">藍閃 = 取像中,黃亮 = 取像成功,綠閃 = 這次完成請抬手</div>
+    <div class="guide" id="guide" hidden>
+      <svg id="gsvg" viewBox="0 0 120 120" role="img" aria-label="手指位置示意">
+        <circle class="g-sensor" cx="60" cy="60" r="44"/>
+        <line class="g-cross" x1="60" y1="12" x2="60" y2="108"/><line class="g-cross" x1="12" y1="60" x2="108" y2="60"/>
+        <ellipse class="g-finger" id="gfinger" cx="60" cy="60" rx="25" ry="33"/>
+        <circle class="g-dot" id="gdot" cx="60" cy="60" r="4"/>
+      </svg>
+      <div class="gtxt"><b id="gname"></b><span id="gdesc"></span></div>
+    </div>
+    <div class="gsteps" id="gsteps" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p id="addTxt" aria-live="polite">請把手指平放、按滿感應面</p>
+    <progress id="addProg" max="3" value="0"></progress>
+    <div class="hint" id="addHint">藍閃 = 等你按手指,綠閃 = 這次完成請抬手,紅 = 影像品質不佳請重按</div>
     <div class="row"><button class="mini" id="addCancel">取消</button></div>
   </div>
   <div class="hint">點名稱即可改名,按 Enter 儲存</div>
@@ -173,6 +203,7 @@ pre{margin:8px 0 0;max-height:240px;overflow:auto;font:13px/1.45 ui-monospace,Me
     <button class="mini" data-t="@tbeep">嗶(成功音)</button>
     <button class="mini" data-t="@tbeepf">嗶(失敗音)</button>
     <button class="mini" data-t="@tbeepa">嗶(危險警報)</button>
+    <button class="mini" data-t="@tcd">預覽關機倒數</button>
   </div>
 </details>
 <details>
@@ -236,10 +267,10 @@ function refresh() {
   $('cardAdd').disabled = !live || !!adding;
   document.querySelectorAll('[data-t]').forEach(b => { b.disabled = !live || !!adding; });
 }
-const ACT_NAME = { acc_on: '電門開', acc_off: '電門關', seat: '座墊', fuel: '油箱蓋', name: '改名', del: '刪除', add: '新增指紋', addcard: '新增卡片', cname: '卡片改名', cdel: '卡片刪除' };
+const ACT_NAME = { acc_on: '電門開', acc_off: '電門關', seat: '座墊', fuel: '油箱蓋', name: '改名', del: '刪除', add: '新增指紋', redo: '重錄指紋', addcard: '新增卡片', cname: '卡片改名', cdel: '卡片刪除' };
 let fpRows = [], cardRows = [];
 let editKey = null, draft = null, pend = null, pendTimer = null, focusNext = false;
-let adding = null, addTimer = null, newKey = null;
+let adding = null, addTimer = null, newKey = null, addWarn = '';
 let selfRes = null;   // 自檢統計   // adding = 'fp' | 'card'
 const NAME_MAX = 30;   // 韌體限制:30 位元組(約 10 個中文字),與 MAX_NAME_BYTES 一致
 function holdFire(el, ms, fn) {
@@ -294,7 +325,14 @@ function editRow(r) {
   cancel.addEventListener('click', leaveEdit);
   const del = document.createElement('button'); del.className = 'mini del'; del.textContent = '刪除(按住 1 秒)';
   holdFire(del, 1000, () => send(LIST_CMD[r.kind].del + r.id));
-  acts.append(cancel, del);
+  acts.append(cancel);
+  if (r.kind === 'fp') {
+    const redo = document.createElement('button'); redo.className = 'mini'; redo.textContent = '重錄';
+    redo.title = '重新按手指取代這枚指紋(名稱不變);重錄成功才會取代舊的';
+    redo.addEventListener('click', () => { leaveEdit(); startAdd('redo', r.id); });
+    acts.append(redo);
+  }
+  acts.append(del);
   const save = () => {
     if (pend) return;
     const v = clipBytes(inp.value.trim());
@@ -335,24 +373,54 @@ function renderFp() {
     if (i && !i.disabled) { i.focus(); i.select(); }
   }
 }
-function setProg(n) { $('addProg').value = n; $('addTxt').textContent = n ? '第 ' + n + ' / 6 次完成' : '請依燈號按手指,共 6 次'; }
+let addTotal = 7;   // 韌體回報的總步數(按 6 次 + 驗證 1 次)
+// 多角度註冊引導:每次按壓移動手指重心(dx/dy 是示意圖裡手指橢圓的位移)
+const GUIDE = [
+  { n: '正中按壓', d: '指腹中心對準感應面中央,平放按滿', dx: 0, dy: 0 },
+  { n: '↑ 偏上', d: '手指往上移一點,用指尖前段貼感應面', dx: 0, dy: -17 },
+  { n: '↓ 偏下', d: '手指往下移一點,用指腹後段(靠指節)貼感應面', dx: 0, dy: 17 },
+  { n: '← 偏左', d: '手指往左移一點,用指腹左側貼感應面', dx: -17, dy: 0 },
+  { n: '→ 偏右', d: '手指往右移一點,用指腹右側貼感應面', dx: 17, dy: 0 },
+  { n: '輕按', d: '放鬆、輕輕碰,不要用力壓', dx: 0, dy: 0, light: true },
+];
+function showGuide(k) {   // k = 1..6;'verify' = 驗證
+  const g = k === 'verify' ? { n: '驗證', d: '自然按一次(位置不拘),確認能辨識', dx: 0, dy: 0 } : GUIDE[k - 1];
+  if (!g) return;
+  $('guide').hidden = false; $('gsteps').hidden = false;
+  $('gname').textContent = (k === 'verify' ? '' : '第 ' + k + ' / ' + GUIDE.length + ' 次:') + g.n;
+  $('gdesc').textContent = g.d;
+  $('gfinger').setAttribute('cx', 60 + g.dx); $('gfinger').setAttribute('cy', 60 + g.dy);
+  $('gdot').setAttribute('cx', 60 + g.dx); $('gdot').setAttribute('cy', 60 + g.dy);
+  $('gfinger').classList.toggle('light', !!g.light);
+  const chips = $('gsteps').children;
+  for (let i = 0; i < chips.length; i++) chips[i].className = k === 'verify' || i < k - 1 ? 'done' : (i === k - 1 ? 'now' : '');
+}
+function hideGuide() { $('guide').hidden = true; $('gsteps').hidden = true; }
+function setHint(t, bad) { const h = $('addHint'); h.textContent = t; h.classList.toggle('bad', !!bad); }
+const HINT_DEF = '藍閃 = 等你按手指,綠閃 = 這次完成請抬手,紅 = 影像品質不佳請重按';
+function setProg(n, total) {
+  if (total) addTotal = total;
+  $('addProg').max = addTotal; $('addProg').value = n;
+  $('addTxt').textContent = n ? '第 ' + n + ' / ' + addTotal + ' 步完成' : '請把手指平放、按滿感應面';
+}
 function endAdd() {
-  adding = null; clearTimeout(addTimer);
+  adding = null; clearTimeout(addTimer); setHint(HINT_DEF, false); hideGuide();
   $('addbox').hidden = true; $('addCancel').disabled = false;
   refresh();
 }
-function startAdd(kind) {
+function startAdd(kind, id) {
   if (adding || !rx) return;
-  adding = kind;
+  adding = kind; addWarn = '';
   $('addProg').hidden = kind === 'card';
   $('addHint').hidden = kind === 'card';
-  if (kind === 'fp') setProg(0);
+  setHint(HINT_DEF, false);
+  if (kind === 'fp' || kind === 'redo') { setProg(0); showGuide(1); }
   else $('addTxt').textContent = '請在 20 秒內把卡片靠近感應區(已在感應區的卡請先拿開)';
   $('addbox').hidden = false; $('fpd').open = true;
   refresh();
   clearTimeout(addTimer);
-  addTimer = setTimeout(() => { endAdd(); toast('新增逾時,請重新整理清單確認', true); }, kind === 'fp' ? 100000 : 30000);
-  send(kind === 'fp' ? '@add' : '@addcard').then(ok => { if (!ok) { endAdd(); toast('送出失敗', true); } });
+  addTimer = setTimeout(() => { endAdd(); toast('新增逾時,請重新整理清單確認', true); }, kind === 'card' ? 30000 : 240000);
+  send(kind === 'fp' ? '@add' : kind === 'redo' ? '@redo ' + id : '@addcard').then(ok => { if (!ok) { endAdd(); toast('送出失敗', true); } });
 }
 function loadFp() { fpRows = []; cardRows = []; $('fpl').textContent = '讀取中…'; send('@fl'); }
 let toastTimer = null;
@@ -396,8 +464,25 @@ function handle(line) {
     toast(f ? '自檢有 ' + f + ' 項失敗' : '自檢通過', !!f);
     selfRes = null;
   }
-  const en = line.match(/^ENR (\d+)\/6/);
-  if (en) { if (adding === 'fp') setProg(+en[1]); return; }
+  const en = line.match(/^ENR (\d+)\/(\d+)/);
+  if (en) { if (adding === 'fp' || adding === 'redo') { setProg(+en[1], +en[2]); setHint(HINT_DEF, false); } return; }
+  const ep = line.match(/^ENR press (\d+)/);
+  if (ep) { if (adding) { showGuide(+ep[1]); $('addTxt').textContent = '請依圖示按手指'; setHint(HINT_DEF, false); if (navigator.vibrate) navigator.vibrate(20); } return; }
+  if (line === 'ENR verify') { if (adding) { showGuide('verify'); $('addTxt').textContent = '最後再按一次手指驗證'; setHint(HINT_DEF, false); } return; }
+  if (line === 'ENR lift') { if (adding) setHint('請把手指抬起來', false); return; }
+  const er = line.match(/^ENR retry (.*)$/);
+  if (er) { if (adding) { setHint(er[1], true); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } return; }
+  const wm = line.match(/^WARN (add|redo) (.*)$/);
+  if (wm) { addWarn = wm[2]; return; }
+  if (/^EVT .*解除手機綁定/.test(line)) { lastWhy = '手機綁定已清除。請先到手機藍牙設定「忘記」此裝置,再重新連線並輸入配對碼。'; }
+  const pw = line.match(/^PWR off (\d+) (\S+)/);
+  if (pw) {
+    const why = pw[2] === 'phone' ? '手機超過 5 分鐘沒有指令' : '閒置';
+    lastWhy = '整機因「' + why + '」已自動關機。要再操作:碰一下指紋感應面,再按「重新連線」。';
+    setPwr(pw[1] + ' 秒後關機(' + why + '):按任何按鈕可取消');
+    return;
+  }
+  if (line === 'PWR cancel') { lastWhy = ''; setPwr(''); return; }
   let m0 = line.match(/^ST acc=(\d)(?: sense=(\d))? vbat=([\d.]+) band=(\d)/);
   if (m0) {
     // acc = 韌體記錄;sense = GPIO9 實際偵測(沒有 sense 的舊韌體就用記錄)。畫面以實際偵測為準
@@ -416,15 +501,20 @@ function handle(line) {
   m0 = line.match(/^(OK|ERR) (\S+)\s*(.*)$/);
   if (m0) {
     const nm = ACT_NAME[m0[2]] || m0[2];
-    if (m0[2] === 'add' || m0[2] === 'addcard') {
-      const isCard = m0[2] === 'addcard';
+    if (m0[2] === 'add' || m0[2] === 'addcard' || m0[2] === 'redo') {
+      const isCard = m0[2] === 'addcard', isRedo = m0[2] === 'redo';
+      const warn = addWarn; addWarn = '';
       endAdd();
-      if (m0[1] === 'OK') {
+      if (m0[1] === 'OK' && isRedo) {
+        loadFp();
+        toast('ID ' + m0[3] + ' 已重錄' + (warn ? ':' + warn : ''), !!warn);
+        if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+      } else if (m0[1] === 'OK') {
         newKey = (isCard ? 'card:' : 'fp:') + m0[3]; loadFp();   // 清單載入後,新列自動展開改名
-        toast((isCard ? '卡片' : '指紋') + '已新增(ID ' + m0[3] + '),可直接命名');
+        toast((isCard ? '卡片' : '指紋') + '已新增(ID ' + m0[3] + '),可直接命名' + (warn ? ';' + warn : ''), !!warn);
         if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
       } else {
-        toast((isCard ? '新增卡片未完成:' : '新增未完成:') + m0[3], true);
+        toast((isCard ? '新增卡片未完成:' : isRedo ? '重錄未完成:' : '新增未完成:') + m0[3], true);
         if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       }
       return;
@@ -611,7 +701,7 @@ function build() {
   $('cardAdd').addEventListener('click', () => startAdd('card'));
   $('addCancel').addEventListener('click', () => {
     if (!adding) return;
-    $('addCancel').disabled = true; $('addTxt').textContent = '取消中…最多約 10 秒';
+    $('addCancel').disabled = true; $('addTxt').textContent = '取消中…';
     send('0');
   });
   refresh();
@@ -639,6 +729,20 @@ build();
   document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('kb'); }, 250));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { const a = document.activeElement; if (isField(a)) keep(a); });
 })();
+
+// ===== PWA:註冊 service worker(需要 https 或 localhost;用 file:// 開啟時會略過)=====
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js').then(reg => {
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        if (w) w.addEventListener('statechange', () => {
+          if (w.state === 'installed' && navigator.serviceWorker.controller) toast('網頁有新版,下次開啟生效');
+        });
+      });
+    }).catch(() => {});
+  });
+}
 </script>
 </body>
 </html>
