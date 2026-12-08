@@ -165,7 +165,7 @@ pre{margin:8px 0 0;max-height:240px;overflow:auto;font:13px/1.45 ui-monospace,Me
     <div class="gsteps" id="gsteps" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <p id="addTxt" aria-live="polite">請把手指平放、按滿感應面</p>
     <progress id="addProg" max="3" value="0"></progress>
-    <div class="hint" id="addHint">藍閃 = 等你按手指,綠閃 = 這次完成請抬手,紅 = 影像品質不佳請重按</div>
+    <div class="hint" id="addHint">藍閃 = 取像中,黃亮 = 取像成功,綠閃 = 這次完成請抬手(白閃 = 手指沒抬起)</div>
     <div class="row"><button class="mini" id="addCancel">取消</button></div>
   </div>
   <div class="hint">點名稱即可改名,按 Enter 儲存</div>
@@ -373,7 +373,7 @@ function renderFp() {
     if (i && !i.disabled) { i.focus(); i.select(); }
   }
 }
-let addTotal = 7;   // 韌體回報的總步數(按 6 次 + 驗證 1 次)
+let addTotal = 6;   // 韌體回報的總步數(AutoEnroll 按 6 次)
 // 多角度註冊引導:每次按壓移動手指重心(dx/dy 是示意圖裡手指橢圓的位移)
 const GUIDE = [
   { n: '正中按壓', d: '指腹中心對準感應面中央,平放按滿', dx: 0, dy: 0 },
@@ -397,7 +397,7 @@ function showGuide(k) {   // k = 1..6;'verify' = 驗證
 }
 function hideGuide() { $('guide').hidden = true; $('gsteps').hidden = true; }
 function setHint(t, bad) { const h = $('addHint'); h.textContent = t; h.classList.toggle('bad', !!bad); }
-const HINT_DEF = '藍閃 = 等你按手指,綠閃 = 這次完成請抬手,紅 = 影像品質不佳請重按';
+const HINT_DEF = '藍閃 = 取像中,黃亮 = 取像成功,綠閃 = 這次完成請抬手(白閃 = 手指沒抬起)';
 function setProg(n, total) {
   if (total) addTotal = total;
   $('addProg').max = addTotal; $('addProg').value = n;
@@ -465,7 +465,7 @@ function handle(line) {
     selfRes = null;
   }
   const en = line.match(/^ENR (\d+)\/(\d+)/);
-  if (en) { if (adding === 'fp' || adding === 'redo') { setProg(+en[1], +en[2]); setHint(HINT_DEF, false); } return; }
+  if (en) { if (adding === 'fp' || adding === 'redo') { setProg(+en[1], +en[2]); setHint(HINT_DEF, false); if (+en[1] < GUIDE.length) { showGuide(+en[1] + 1); $('addTxt').textContent = '完成 ' + en[1] + ' / ' + en[2] + ',請抬手後換下一個位置'; } } return; }
   const ep = line.match(/^ENR press (\d+)/);
   if (ep) { if (adding) { showGuide(+ep[1]); $('addTxt').textContent = '請依圖示按手指'; setHint(HINT_DEF, false); if (navigator.vibrate) navigator.vibrate(20); } return; }
   if (line === 'ENR verify') { if (adding) { showGuide('verify'); $('addTxt').textContent = '最後再按一次手指驗證'; setHint(HINT_DEF, false); } return; }
