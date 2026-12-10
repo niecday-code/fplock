@@ -1,6 +1,6 @@
 // FPLock PWA service worker:把網頁外殼存起來,離線也能開啟(藍牙連線本來就不需要網路)。
 // 策略:先給快取、同時背景更新(stale-while-revalidate),下次開啟就是新版。改了網頁就把 VERSION 加一,舊快取會被清掉。
-const VERSION = 'fplock-v13-4';
+const VERSION = 'fplock-v13-5';
 const SHELL = ['./', './fplock_remote.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
